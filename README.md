@@ -70,7 +70,7 @@ tests/api/  REST API tests
 
 The shared demo backend differs from the spec in ways that shape these tests:
 
-- **Data is isolated per client.** Parallel workers interfere with each other, hence `WORKERS=1` by default.
+- **Data is isolated per client, and clients can collide.** Concurrent clients appear to share one session, so a user registered by one worker or CI job can replace another's current user. Run with `WORKERS=1` (the default) and do not run several suites against the demo at the same time, including parallel CI jobs.
 - **One user per session.** Users registered from the same client share a token, so tests that need two distinct users (for example "user B cannot edit user A's article") are not possible.
 - **Anonymous reads of session data return 404.** API tests always send the token.
 - **Logging in issues a new token**, and `ApiClient` switches to it.
@@ -82,10 +82,12 @@ The shared demo backend differs from the spec in ways that shape these tests:
 [.github/workflows/tests.yml](.github/workflows/tests.yml) runs on pushes to `main`, pull requests, manual dispatch and daily (06:00 UTC):
 
 - `quality`: typecheck, lint and format check.
-- `api` and `ui`: the API and Chromium UI suites, after `quality` passes.
-- `cross-browser`: Firefox, WebKit and the mobile viewport, only on the daily scheduled run or manual dispatch.
+- `api`, then `ui`: the API suite and the Chromium UI suite, one after the other, once `quality` passes.
+- `cross-browser`: Firefox, WebKit and the mobile viewport, one browser at a time after `ui`, only on the daily scheduled run or manual dispatch.
 
-Each job uploads its HTML report as an artifact (14 days). CI retries failed tests twice. Each job runs on its own runner, so the per-client isolation of the demo backend keeps them apart.
+Jobs that use the demo backend run sequentially on purpose: the backend treats concurrent clients as one shared session, so parallel jobs overwrite each other's current user and cause random failures (wrong username on the settings page, articles missing from the profile, and so on). A full daily run takes roughly 15-20 minutes.
+
+Each job uploads its HTML report as an artifact (14 days). CI retries failed tests twice, retries the browser install up to three times, and has step and job timeouts so a hung browser cannot hold a runner for 45 minutes.
 
 ## Tagging
 
